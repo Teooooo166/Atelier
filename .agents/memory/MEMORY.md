@@ -1,0 +1,1 @@
+- [Streamlit workflow startup](streamlit-workflow-startup.md) — first run may wait for an onboarding email; provide a blank stdin line before starting the server.
