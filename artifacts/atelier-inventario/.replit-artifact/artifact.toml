@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Atelier · Inventario y alquileres"
+description = "Acceso web raíz a la aplicación Streamlit de inventario, alquileres y mantenimiento de prendas. La interfaz principal se ejecuta en Python y conserva su base de datos SQLite."
+version = "1.0.0"
+id = "artifacts/atelier-inventario"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18392
+
+[services.development]
+run = "pnpm --filter @workspace/atelier-inventario run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/atelier-inventario", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/atelier-inventario/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18392"
+BASE_PATH = "/"
