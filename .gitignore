@@ -52,3 +52,5 @@ Thumbs.db
 inventario_moda.db
 inventario_moda.db-shm
 inventario_moda.db-wal
+inventario_moda.pre_cop_migration.sqlite
+uploads/

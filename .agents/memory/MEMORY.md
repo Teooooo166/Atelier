@@ -1,2 +1,3 @@
 - [Streamlit workflow startup](streamlit-workflow-startup.md) — first run may wait for an onboarding email; provide a blank stdin line before starting the server.
 - [Streamlit Webview routing](streamlit-webview-routing.md) — a root web route can proxy Streamlit; rewrite proxied WebSocket origins to satisfy Streamlit's host checks.
+- [COP rental accounting](cop-rental-accounting.md) — use fixed COP conversion rates and keep migrated remote photo links separate from local uploads.

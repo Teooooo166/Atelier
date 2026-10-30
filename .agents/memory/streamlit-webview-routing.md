@@ -7,4 +7,4 @@ When a standalone Streamlit workflow needs a root URL in this artifact-based wor
 
 **Why:** The root development URL did not route to a standalone workflow, and HTTP could return the Streamlit shell while its interactive WebSocket was rejected.
 
-**How to apply:** Keep Streamlit on its own port, route the web artifact at `/` to it, enable WebSocket proxying and origin rewriting, and run both services from the project workflow.
+**How to apply:** Keep Streamlit on its own port and route the root web artifact to it with WebSocket origin rewriting. Let the artifact use its managed workflow; do not also launch it from the Project workflow, which creates a duplicate listener.

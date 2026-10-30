@@ -20,9 +20,6 @@ author = "agent"
 task = "workflow.run"
 args = "Streamlit App"
 
-[[workflows.workflow.tasks]]
-task = "workflow.run"
-args = "artifacts/atelier-inventario: web"
 
 [[workflows.workflow]]
 name = "Streamlit App"
@@ -33,7 +30,9 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "uv run streamlit run app.py --server.port 5000 --server.address 0.0.0.0"
+args = """
+printf '
+' | uv run streamlit run app.py --server.port 5000 --server.address 0.0.0.0"""
 waitForPort = 5000
 
 [agent]
