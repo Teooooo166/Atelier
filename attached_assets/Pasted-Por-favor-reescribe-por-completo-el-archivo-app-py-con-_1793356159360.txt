@@ -1,0 +1,18 @@
+Por favor, reescribe por completo el archivo app.py con la siguiente estructura y lógica de negocio para nuestra boutique de alquiler de ropa:
+
+1. Configuración General y Gestión de Imágenes Locales:
+   - Usa Streamlit con un diseño ancho (layout="wide").
+   - Crea automáticamente una carpeta local llamada 'uploads/' para guardar las fotos.
+   - Reemplaza el uso de URLs por un componente `st.file_uploader` (JPG, PNG, WEBP) para permitir subir imágenes directamente desde la galería o la cámara del teléfono/dispositivo. Las imágenes deben guardarse en 'uploads/' nombradas con el SKU de la prenda (ej: 'uploads/NOV-001.jpg').
+
+2. Base de Datos (SQLite) con Amortización y Estados Simplificados:
+   - Tabla 'prendas': ID, sku (único), nombre, categoria, marca, talla, color, tela, costo_produccion_cop, precio_base_cop, estado ('Disponible', 'Alquilado', 'En Arreglos', 'No Disponible'), nota_estado, foto_path.
+   - Tabla 'alquileres': ID, prenda_id, cliente, fecha_inicio, fecha_fin, monto_cobrado_cop, divisa_origen, monto_origen, detalles_piezas.
+   - Tabla 'mantenimientos': ID, prenda_id, tipo, costo_cop, fecha, descripcion.
+
+3. Interfaz de Usuario con Pestañas Superiores (st.tabs):
+   - Pestaña 1 '🖼️ Catálogo Visual': Muestra tarjetas (cards) limpias en cuadrícula de 3 columnas con la foto local, datos básicos (SKU, marca, talla, color, precio base), badge con el estado exacto ('🟢 Disponible', '🔴 Alquilado', '🟡 En Arreglos', '⚫ No Disponible') y la nota física actual. Incluye filtros sencillos por categoría y estado.
+   - Pestaña 2 '➕ Registrar Prenda': Formulario para agregar prendas con todos los campos técnicos, costo de adquisición/producción en COP, precio base en COP, nota técnica y el cargador directo de fotos.
+   - Pestaña 3 '📝 Nuevo Alquiler': Formulario para seleccionar prenda, ingresar datos del cliente, fechas de entrega/devolución, selector de divisa ('COP', 'USD', 'EUR') con conversión automática a COP usando tasas de referencia (COP: 1, USD: 4000, EUR: 4300), y un campo de texto para especificar variaciones de piezas o accesorios incluidos. Al confirmar, cambia automáticamente el estado de la prenda a 'Alquilado'.
+   - Pestaña 4 '🛠️ Arreglos & Estado': Permite registrar gastos de tintorería, lavandería o costura en COP, agregar observaciones y cambiar el estado de la prenda a 'Disponible', 'En Arreglos' o 'No Disponible'.
+   - Pestaña 5 '📊 Rentabilidad & Finanzas': Panel que calcula automáticamente la Inversión Total, Ingresos Totales, Gastos de Mantenimiento y la Ganancia Neta Limpia (Ingresos - Costo Producción - Gastos Arreglos) tanto a nivel global (con st.metric) como en una tabla detallada por prenda.
