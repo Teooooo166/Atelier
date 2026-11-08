@@ -1,21 +1,86 @@
 from __future__ import annotations
 
+import sqlite3
+import streamlit as st
 import hashlib
 import re
-import sqlite3
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Iterator
-
 import pandas as pd
-import streamlit as st
 
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = APP_DIR / "inventario_moda.db"
 UPLOADS_DIR = APP_DIR / "uploads"
 SCHEMA_VERSION = 3
+
+
+def actualizar_estado_prenda(prenda_id: int, nuevo_estado: str):
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute(
+        "UPDATE prendas SET estado = ? WHERE id = ?", (nuevo_estado, prenda_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+    def mostrar_flujo_estados():
+    st.subheader("👗 Flujo de Estado del Vestuario")
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+
+    try:
+        c.execute("SELECT id, nombre, talla, estado FROM prendas")
+        prendas = c.fetchall()
+    except sqlite3.OperationalError:
+        prendas = []
+    finally:
+        conn.close()
+
+    if not prendas:
+        st.info("No hay prendas registradas todavía.")
+        return
+
+    OPCIONES = ["Disponible", "Alquilado", "En Tintorería", "En Reparación"]
+
+    for prenda in prendas:
+        prenda_id, nombre, talla, estado_actual = prenda
+        estado_actual = estado_actual if estado_actual else "Disponible"
+
+        col1, col2, col3 = st.columns([3, 2, 2])
+
+        with col1:
+            st.write(f"**{nombre}** (Talla: {talla})")
+
+        with col2:
+            if estado_actual == "Disponible":
+                st.success(estado_actual)
+            elif estado_actual == "Alquilado":
+                st.warning(estado_actual)
+            elif estado_actual == "En Tintorería":
+                st.info(estado_actual)
+            else:
+                st.error(estado_actual)
+
+        with col3:
+            idx = (
+                OPCIONES.index(estado_actual) if estado_actual in OPCIONES else 0
+            )
+            nuevo_estado = st.selectbox(
+                "Estado",
+                OPCIONES,
+                index=idx,
+                key=f"estado_btn_{prenda_id}",
+                label_visibility="collapsed",
+            )
+
+            if nuevo_estado != estado_actual:
+                actualizar_estado_prenda(prenda_id, nuevo_estado)
+                st.rerun()
 
 CATEGORIES = [
     "Vestido de novia",
