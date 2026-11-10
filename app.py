@@ -27,7 +27,7 @@ def actualizar_estado_prenda(prenda_id: int, nuevo_estado: str):
     conn.close()
 
 
-    def mostrar_flujo_estados():
+def mostrar_flujo_estados():
     st.subheader("👗 Flujo de Estado del Vestuario")
 
     conn = sqlite3.connect(DB_PATH)
@@ -45,7 +45,7 @@ def actualizar_estado_prenda(prenda_id: int, nuevo_estado: str):
         st.info("No hay prendas registradas todavía.")
         return
 
-    OPCIONES = ["Disponible", "Alquilado", "En Tintorería", "En Reparación"]
+    OPCIONES = ["Disponible", "Alquilado", "En Arreglos", "No Disponible"]
 
     for prenda in prendas:
         prenda_id, nombre, talla, estado_actual = prenda
@@ -99,7 +99,7 @@ STATUS_BADGES = {
     "No Disponible": "⚫ No Disponible",
 }
 MAINTENANCE_TYPES = ["Tintorería", "Lavandería", "Costura", "Reparación"]
-CURRENCY_RATES_COP = {"COP": 1, "USD": 4000, "EUR": 4300}
+CURRENCY_RATES_COP = {"COP": 1, "USD": 3800, "EUR": 4000}
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 GARMENT_COLUMNS = {
@@ -721,6 +721,58 @@ def delete_unused_photo(relative_path: str) -> None:
         except OSError:
             pass
 
+@st.dialog("📄 Ficha Técnica y Rendimiento Completo", width="large")
+def ver_ficha_completa_dialog(garment, garment_id, precio_base, total_recaudado, rental_count, arreglos_count, gasto_mantenimiento=0.0):
+    nombre_prenda = garment["nombre"] if "nombre" in garment.keys() and garment["nombre"] else f"Prenda {garment_id}"
+    st.title(f"👗 {nombre_prenda}")
+    st.caption(f"ID único de registro: `{garment_id}`")
+    
+    st.markdown("---")
+    
+    # Fila 1: Indicadores Financieros y Rentabilidad
+    st.subheader("📊 Indicadores Financieros")
+    f1_col1, f1_col2, f1_col3 = st.columns(3)
+    with f1_col1:
+        st.metric("💰 Precio Base", money_cop(precio_base))
+    with f1_col2:
+        st.metric("📈 Recaudación Total", money_cop(total_recaudado))
+    with f1_col3:
+        ganancia_neta = total_recaudado - gasto_mantenimiento
+        st.metric("💵 Rentabilidad Neta", money_cop(ganancia_neta))
+
+    st.markdown("---")
+
+    # Fila 2: Operativa y Mantenimiento
+    st.subheader("🛠️ Operativa de Prenda")
+    f2_col1, f2_col2 = st.columns(2)
+    with f2_col1:
+        st.metric("🔄 Alquileres Realizados", f"{rental_count} veces")
+    with f2_col2:
+        st.metric(
+            "🛠️ Arreglos / Mantenimiento", 
+            f"{arreglos_count} veces", 
+            delta=f"-{money_cop(gasto_mantenimiento)} en taller" if gasto_mantenimiento > 0 else "Sin costes", 
+            delta_color="inverse"
+        )
+
+    st.markdown("---")
+    
+    # Fila 3: Ficha técnica y estado físico en tarjetas independientes
+    col_d1, col_d2 = st.columns(2)
+    with col_d1:
+        with st.container(border=True):
+            st.markdown("#### 📐 Ficha Técnica")
+            st.write(f"**Talla:** {garment['talla'] if 'talla' in garment.keys() and garment['talla'] else 'N/A'}")
+            st.write(f"**Categoría:** {garment['categoria'] if 'categoria' in garment.keys() and garment['categoria'] else 'N/A'}")
+            if "color" in garment.keys():
+                st.write(f"**Color / Estilo:** {garment['color'] if garment['color'] else 'N/A'}")
+    
+    with col_d2:
+        with st.container(border=True):
+            st.markdown("#### 📝 Estado Físico y Notas")
+            st.write(f"**Observaciones:** {garment['nota_estado'] if 'nota_estado' in garment.keys() and garment['nota_estado'] else 'Sin observaciones registradas.'}")
+            if "fecha_registro" in garment.keys():
+                st.write(f"**Fecha de Alta:** {garment['fecha_registro']}")
 
 def render_catalog() -> None:
     st.subheader("Catálogo visual")
@@ -812,32 +864,80 @@ def render_catalog() -> None:
                                 st.info("No hay un alquiler activo asociado a esta prenda.")
 
                     with st.expander("Historial de la prenda · Vida de la prenda"):
-                        rental_count = fetch_one(
-                            "SELECT COUNT(*) AS total FROM alquileres WHERE prenda_id = ?",
-                            (garment["id"],),
-                        )["total"]
-                        st.metric("Alquileres realizados", rental_count)
-                        events = rental_history(garment["id"])
-                        if events:
-                            st.dataframe(
-                                pd.DataFrame(
-                                    [
-                                        {
-                                            "Fecha": event["fecha"],
-                                            "Evento": event["evento"],
-                                            "Cliente": event["cliente"],
-                                            "Detalle": event["detalle"],
-                                            "Valor": event["monto"],
-                                        }
-                                        for event in events
-                                    ]
-                                ),
-                                width="stretch",
-                                hide_index=True,
-                            )
-                        else:
-                            st.caption("Todavía no hay alquileres ni mantenimientos.")
+                            garment_id = garment["id"]
 
+                            # 1. Obtención del precio base
+                            precio_base = (
+                                garment["precio_base_cop"]
+                                if "precio_base_cop" in garment.keys() and garment["precio_base_cop"]
+                                else 0.0
+                            )
+
+                            # 2. Recaudación total y recuento de alquileres
+                            rental_count = fetch_one(
+                                "SELECT COUNT(*) AS total FROM alquileres WHERE prenda_id = ?",
+                                (garment_id,),
+                            )["total"]
+
+                            res_recaudado = fetch_one(
+                                "SELECT COALESCE(SUM(monto_cobrado_cop), 0) FROM alquileres WHERE CAST(prenda_id AS TEXT) = CAST(? AS TEXT)",
+                                (garment_id,),
+                            )
+                            total_recaudado = (
+                                res_recaudado[0] if res_recaudado and res_recaudado[0] is not None 
+                                else 0.0
+                            )
+
+                            # 3. Arreglos y Gasto real desde la tabla 'mantenimientos'
+                            arreglos_count = 0
+                            gasto_mantenimiento = 0.0
+                            try:
+                                res_maint = fetch_one(
+                                    "SELECT COUNT(*), COALESCE(SUM(costo_cop), 0) FROM mantenimientos WHERE prenda_id = ?",
+                                    (garment_id,),
+                                )
+                                if res_maint:
+                                    arreglos_count = res_maint[0] if res_maint[0] is not None else 0
+                                    gasto_mantenimiento = float(res_maint[1]) if res_maint[1] is not None else 0.0
+                            except Exception:
+                                arreglos_count = 0
+                                gasto_mantenimiento = 0.0
+
+                            # 4. Botón Ficha Completa
+                            if st.button("🔍 Ver Ficha Completa (Pantalla Ampliada)", key=f"btn_modal_{garment_id}", use_container_width=True):
+                                ver_ficha_completa_dialog(garment, garment_id, precio_base, total_recaudado, rental_count, arreglos_count, gasto_mantenimiento)
+
+                        
+
+            
+                                
+
+                            st.markdown("---")
+
+                            events = rental_history(garment_id)
+                            if events:
+                                df_events = pd.DataFrame(events)
+
+                                busqueda_cliente = st.text_input(
+                                    "🔍 Buscar cliente en el historial:",
+                                    placeholder="Escribe el nombre del cliente...",
+                                    key=f"search_hist_{garment_id}",
+                                )
+
+                                if busqueda_cliente and "cliente" in df_events.columns:
+                                    df_events = df_events[
+                                        df_events["cliente"]
+                                        .astype(str)
+                                        .str.contains(busqueda_cliente, case=False, na=False)
+                                    ]
+
+                                st.dataframe(
+                                    df_events,
+                                    use_container_width=True,
+                                    hide_index=True,
+                                )
+                            else:
+                                st.caption("Todavía no hay alquileres ni mantenimientos.")
                     status_key = f"catalog_status_{garment['id']}"
                     last_status_key = f"catalog_saved_status_{garment['id']}"
                     confirm_key = f"catalog_return_confirm_{garment['id']}"
@@ -1556,3 +1656,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+mostrar_flujo_estados() 
