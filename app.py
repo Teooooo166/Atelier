@@ -1715,9 +1715,15 @@ def render_rental_registration() -> None:
     with st.form("form_nuevo_alquiler", clear_on_submit=False):
         currency_col, amount_col = st.columns(2)
         currency = currency_col.selectbox("Divisa de cobro", list(CURRENCY_RATES_COP))
+
+        if st.session_state.get("_last_rental_currency") != currency:
+            st.session_state["_last_rental_currency"] = currency
+            st.session_state["rental_origin_amount_input"] = ""
+            st.session_state["rental_rate_input"] = int(CURRENCY_RATES_COP[currency])
+
         origin_amount = money_input(
             f"Monto cobrado ({currency}) *",
-            key=f"rental_origin_amount_{currency}",
+            key="rental_origin_amount_input",
             currency=currency,
             default_value=0.0,
             container=amount_col,
@@ -1729,8 +1735,9 @@ def render_rental_registration() -> None:
             value=int(CURRENCY_RATES_COP[currency]),
             step=50,
             disabled=(currency == "COP"),
-            key=f"rental_rate_{currency}",
+            key="rental_rate_input",
         )
+
         rate = 1 if currency == "COP" else int(custom_rate)
         preview_cop = int(round((origin_amount or 0) * rate))
         st.caption(
