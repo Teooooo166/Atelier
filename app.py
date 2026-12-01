@@ -177,6 +177,7 @@ def initialize_database() -> None:
             "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS cintura_cm REAL",
             "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS largo_pantalon_cm REAL",
             "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS largo_manga_cm REAL",
+            "ALTER TABLE alquileres ADD COLUMN IF NOT EXISTS medio_pago TEXT",
         ):
             try:
                 raw_conn.autocommit = True
@@ -1463,6 +1464,38 @@ def render_garment_registration() -> None:
                 delete_unused_photo(new_photo)
             st.error(f"No se pudieron guardar los cambios: {error}")
 
+    st.markdown("---")
+    st.markdown("#### 🗑️ Eliminar prenda")
+    st.caption(
+        "Disponible para equipo y administrador. Si la prenda tiene un alquiler activo, ciérralo primero."
+    )
+    active_del = active_rental_for_garment(int(selected["id"]))
+    if active_del:
+        st.warning(
+            f"No se puede eliminar «{selected['sku']} · {selected['nombre']}» porque tiene un alquiler activo."
+        )
+    else:
+        confirm_del_g = st.checkbox(
+            f"Confirmo que deseo eliminar permanentemente «{selected['sku']} · {selected['nombre']}»",
+            key=f"confirm_del_garment_{selected['id']}",
+        )
+        if st.button(
+            "Eliminar prenda",
+            key=f"btn_del_garment_{selected['id']}",
+            disabled=not confirm_del_g,
+        ):
+            try:
+                with db_connection() as connection:
+                    connection.execute("DELETE FROM alquileres WHERE prenda_id = ?", (int(selected["id"]),))
+                    connection.execute("DELETE FROM mantenimientos WHERE prenda_id = ?", (int(selected["id"]),))
+                    connection.execute("DELETE FROM prendas WHERE id = ?", (int(selected["id"]),))
+                if previous_photo:
+                    delete_unused_photo(previous_photo)
+                st.success(f"Prenda «{selected['sku']} · {selected['nombre']}» eliminada.")
+                st.rerun()
+            except psycopg2.Error as error:
+                st.error(f"No se pudo eliminar la prenda: {error}")
+
 
 def _format_client_measurements(client_row: dict | None) -> str:
     if not client_row:
@@ -1645,6 +1678,26 @@ def render_rental_registration() -> None:
 
         details = st.text_area("Piezas o accesorios incluidos")
 
+        st.markdown("**💳 Pago y depósito del alquiler**")
+        pay_col1, pay_col2 = st.columns(2)
+        medio_pago_sel = pay_col1.selectbox(
+            "Medio de pago",
+            ["Efectivo", "Transferencia", "Nequi", "Daviplata", "Tarjeta", "Otro"],
+            key="rental_medio_pago",
+        )
+        default_dep_val = (
+            int(selected_garment.get("deposito_cop") or 0)
+            if isinstance(selected_garment, dict)
+            else 0
+        )
+        deposito_cobrado_input = pay_col2.number_input(
+            "Depósito cobrado (COP)",
+            min_value=0,
+            step=10000,
+            value=default_dep_val,
+            key="rental_deposito_cobrado",
+        )
+
         submitted = st.form_submit_button("Confirmar alquiler", type="primary")
 
     if submitted:
@@ -1731,14 +1784,18 @@ def render_rental_registration() -> None:
                             nota_completa = (
                                 f"[{money_origin(float(origin_amount), currency)}] {nota_completa}".strip()
                             )
+                        if medio_pago_sel:
+                            tag_pago = f"[Pago: {medio_pago_sel}]"
+                            if tag_pago not in nota_completa:
+                                nota_completa = f"{tag_pago} {nota_completa}".strip()
 
                         connection.execute(
                             """
                             INSERT INTO alquileres (
                                 prenda_id, cliente_id,
                                 fecha_inicio, fecha_fin, monto_cobrado_cop,
-                                deposito_cobrado_cop, estado_alquiler, notas, registrado_por
-                            ) VALUES (?, ?, ?, ?, ?, ?, 'Activo', ?, ?)
+                                deposito_cobrado_cop, medio_pago, estado_alquiler, notas, registrado_por
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Activo', ?, ?)
                             """,
                             (
                                 garment["id"],
@@ -1746,7 +1803,8 @@ def render_rental_registration() -> None:
                                 start_date.isoformat(),
                                 end_date.isoformat(),
                                 amount_cop,
-                                int(garment.get("deposito_cop") or 0),
+                                int(deposito_cobrado_input or 0),
+                                medio_pago_sel,
                                 nota_completa,
                                 user_actual,
                             ),
@@ -2183,6 +2241,30 @@ def render_clients() -> None:
                 st.dataframe(df_hist, use_container_width=True, hide_index=True)
             else:
                 st.info("Este cliente todavía no tiene alquileres registrados.")
+
+            st.markdown("---")
+            if (c["alquileres_activos"] or 0) > 0:
+                st.warning(
+                    "No se puede eliminar este cliente mientras tenga alquileres activos."
+                )
+            else:
+                confirm_del_c = st.checkbox(
+                    f"Confirmo eliminar al cliente «{c_nombre}»",
+                    key=f"confirm_del_client_{c_id}",
+                )
+                if st.button(
+                    "Eliminar cliente",
+                    key=f"btn_del_client_{c_id}",
+                    disabled=not confirm_del_c,
+                ):
+                    try:
+                        with db_connection() as connection:
+                            connection.execute("DELETE FROM alquileres WHERE cliente_id = ?", (int(c_id),))
+                            connection.execute("DELETE FROM clientes WHERE id = ?", (int(c_id),))
+                        st.session_state["clients_flash"] = f"Cliente «{c_nombre}» eliminado."
+                        st.rerun()
+                    except psycopg2.Error as error:
+                        st.error(f"No se pudo eliminar el cliente: {error}")
 
 def render_maintenance() -> None:
     st.subheader("Arreglos y estado")
