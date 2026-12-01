@@ -1653,7 +1653,11 @@ def render_rental_registration() -> None:
     form_key = f"form_nuevo_alquiler_{clean_cedula or 'vacio'}_{selected_garment['id']}"
     with st.form(form_key, clear_on_submit=False):
         currency_col, amount_col = st.columns(2)
-        currency = currency_col.selectbox("Divisa de cobro", list(CURRENCY_RATES_COP))
+        currency = currency_col.selectbox(
+            "Divisa de cobro",
+            list(CURRENCY_RATES_COP),
+            key="rental_currency_select",
+        )
         origin_amount = money_input(
             f"Monto cobrado ({currency}) *",
             key=f"rental_origin_amount_{currency}",
@@ -1670,6 +1674,7 @@ def render_rental_registration() -> None:
             disabled=(currency == "COP"),
             key=f"rental_rate_{currency}",
         )
+        
         rate = 1 if currency == "COP" else int(custom_rate)
         preview_cop = int(round((origin_amount or 0) * rate))
         st.caption(
