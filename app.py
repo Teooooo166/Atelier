@@ -35,7 +35,14 @@ STATUS_BADGES = {
     "En Arreglos": "🟡 En Arreglos",
     "No Disponible": "⚫ No Disponible",
 }
-MAINTENANCE_TYPES = ["Tintorería", "Lavandería", "Costura", "Reparación"]
+MAINTENANCE_TYPES = [
+    "Tintorería",
+    "Lavandería",
+    "Costura",
+    "Reparación",
+    "Reforma vestidos-trajes",
+]
+
 CURRENCY_RATES_COP = {"COP": 1, "USD": 3800, "EUR": 4000}
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 ALLOWED_BACKUP_TABLES = ("prendas", "clientes", "alquileres", "mantenimientos")
@@ -178,6 +185,9 @@ def initialize_database() -> None:
             "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS largo_pantalon_cm REAL",
             "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS largo_manga_cm REAL",
             "ALTER TABLE alquileres ADD COLUMN IF NOT EXISTS medio_pago TEXT",
+            "ALTER TABLE alquileres ADD COLUMN IF NOT EXISTS fecha_prueba DATE",
+            "ALTER TABLE alquileres ADD COLUMN IF NOT EXISTS estado_deposito TEXT",
+            "ALTER TABLE alquileres ADD COLUMN IF NOT EXISTS nota_deposito TEXT",
         ):
             try:
                 raw_conn.autocommit = True
@@ -1652,8 +1662,19 @@ def render_rental_registration() -> None:
             container=amount_col,
         )
 
+        custom_rate = st.number_input(
+            "Tasa de conversión a COP",
+            min_value=1,
+            value=int(CURRENCY_RATES_COP[currency]),
+            step=50,
+            disabled=(currency == "COP"),
+            key=f"rental_rate_{currency}",
+        )
+        rate = 1 if currency == "COP" else int(custom_rate)
+        preview_cop = int(round((origin_amount or 0) * rate))
         st.caption(
-            f"Tasas de referencia: 1 USD = COP {format_miles_es(CURRENCY_RATES_COP['USD'])} · "
+            f"💵 Reflejo automático en COP: **{money_cop(preview_cop)}** · "
+            f"Tasas base: 1 USD = COP {format_miles_es(CURRENCY_RATES_COP['USD'])} · "
             f"1 EUR = COP {format_miles_es(CURRENCY_RATES_COP['EUR'])}."
         )
 
@@ -1675,6 +1696,13 @@ def render_rental_registration() -> None:
         first, second = st.columns(2)
         start_date = first.date_input("Fecha de salida / entrega *", value=date.today())
         end_date = second.date_input("Fecha prevista de devolución *", value=date.today())
+
+        has_fitting_date = st.checkbox("Programar día de prueba", value=False)
+        fitting_date = (
+            st.date_input("Fecha de prueba de prenda", value=date.today())
+            if has_fitting_date
+            else None
+        )
 
         details = st.text_area("Piezas o accesorios incluidos")
 
@@ -1701,7 +1729,6 @@ def render_rental_registration() -> None:
         submitted = st.form_submit_button("Confirmar alquiler", type="primary")
 
     if submitted:
-        rate = CURRENCY_RATES_COP[currency]
         amount_cop = int(round((origin_amount or 0) * rate))
         clean_name = customer.strip()
         clean_phone = customer_phone.strip()
@@ -1735,6 +1762,10 @@ def render_rental_registration() -> None:
                     cintura_db = float(cintura_input) if cintura_input > 0 else None
                     pantalon_db = float(pantalon_input) if pantalon_input > 0 else None
                     manga_db = float(manga_input) if manga_input > 0 else None
+
+                    estado_dep_inicial = (
+                        "Retenido" if int(deposito_cobrado_input or 0) > 0 else "Sin depósito"
+                    )
 
                     with db_connection() as connection:
                         if existing_client:
@@ -1793,17 +1824,20 @@ def render_rental_registration() -> None:
                             """
                             INSERT INTO alquileres (
                                 prenda_id, cliente_id,
-                                fecha_inicio, fecha_fin, monto_cobrado_cop,
-                                deposito_cobrado_cop, medio_pago, estado_alquiler, notas, registrado_por
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Activo', ?, ?)
+                                fecha_inicio, fecha_fin, fecha_prueba, monto_cobrado_cop,
+                                deposito_cobrado_cop, estado_deposito, nota_deposito,
+                                medio_pago, estado_alquiler, notas, registrado_por
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'Activo', ?, ?)
                             """,
                             (
                                 garment["id"],
                                 client_id_final,
                                 start_date.isoformat(),
                                 end_date.isoformat(),
+                                fitting_date.isoformat() if fitting_date else None,
                                 amount_cop,
                                 int(deposito_cobrado_input or 0),
+                                estado_dep_inicial,
                                 medio_pago_sel,
                                 nota_completa,
                                 user_actual,
@@ -1824,7 +1858,7 @@ def render_rental_registration() -> None:
                     st.rerun()
                 except Exception as error:
                     st.error(f"Error en la base de datos: {error}")
-
+                    
 
 def _fmt_medidas_resumen(c: dict) -> str:
     partes = []
@@ -2477,8 +2511,11 @@ def render_active_rentals() -> None:
             c.telefono AS telefono,
             a.fecha_inicio,
             a.fecha_fin,
+            a.fecha_prueba,
             a.monto_cobrado_cop,
             a.deposito_cobrado_cop,
+            a.estado_deposito,
+            a.nota_deposito,
             a.notas AS detalles_piezas,
             p.id AS garment_id,
             p.sku,
@@ -2497,6 +2534,36 @@ def render_active_rentals() -> None:
         st.info("No hay alquileres activos.")
         return
 
+    today = date.today()
+    entregas_hoy = []
+    pruebas_proximas = []
+
+    for r in active_rentals:
+        due_d = _parse_date_value(r.get("fecha_fin"))
+        if (due_d - today).days == 0:
+            entregas_hoy.append(r)
+
+        if r.get("fecha_prueba"):
+            fit_d = _parse_date_value(r.get("fecha_prueba"))
+            diff_fit = (fit_d - today).days
+            if 0 <= diff_fit <= 2:
+                pruebas_proximas.append((r, diff_fit))
+
+    if entregas_hoy:
+        nombres_hoy = ", ".join(
+            f"{r['sku']} · {r['prenda']} ({r['cliente'] or 'Cliente'})" for r in entregas_hoy
+        )
+        st.warning(
+            f"📦 **Entregas / devoluciones programadas para HOY ({len(entregas_hoy)}):** {nombres_hoy}"
+        )
+
+    if pruebas_proximas:
+        pruebas_txt = ", ".join(
+            f"{r['sku']} · {r['prenda']} ({'hoy' if d == 0 else f'en {d} día(s)'})"
+            for r, d in pruebas_proximas
+        )
+        st.info(f"👗 **Días de prueba próximos:** {pruebas_txt}")
+
     search_col, filter_col = st.columns([2, 1])
     search_query = search_col.text_input(
         "Buscar alquiler activo",
@@ -2510,7 +2577,6 @@ def render_active_rentals() -> None:
         key="active_rentals_urgency",
     )
 
-    today = date.today()
     filtered_rentals = []
     for rental in active_rentals:
         due_date = _parse_date_value(rental.get("fecha_fin"))
@@ -2541,6 +2607,13 @@ def render_active_rentals() -> None:
         st.warning("Ningún alquiler activo coincide con los filtros aplicados.")
         return
 
+    deposit_states = [
+        "Retenido",
+        "Devuelto al cliente",
+        "Aplicado al alquiler",
+        "Sin depósito",
+    ]
+
     for rental, days_remaining in filtered_rentals:
         with st.container(border=True):
             st.markdown(f"### {rental['sku']} · {rental['prenda']}")
@@ -2555,6 +2628,22 @@ def render_active_rentals() -> None:
             else:
                 st.error(f"🔴 Retrasado · {abs(days_remaining)} día(s) de mora")
 
+            if rental.get("fecha_prueba"):
+                fit_d = _parse_date_value(rental["fecha_prueba"])
+                diff_fit = (fit_d - today).days
+                if 0 <= diff_fit <= 2:
+                    st.info(
+                        f"👗 **Prueba programada:** {rental['fecha_prueba']} "
+                        f"({'¡Es hoy!' if diff_fit == 0 else f'Faltan {diff_fit} día(s)'})"
+                    )
+                else:
+                    st.caption(f"👗 Fecha de prueba: {rental['fecha_prueba']}")
+
+            dep_actual = rental.get("estado_deposito") or (
+                "Retenido" if int(rental.get("deposito_cobrado_cop") or 0) > 0 else "Sin depósito"
+            )
+            nota_dep_actual = rental.get("nota_deposito") or ""
+
             st.write(
                 f"**Cliente:** {rental['cliente'] or 'Sin cliente'}  \n"
                 f"**Cédula:** {rental['cedula'] or 'No indicada'}  \n"
@@ -2562,9 +2651,44 @@ def render_active_rentals() -> None:
                 f"**Salida:** {rental['fecha_inicio']} · "
                 f"**Devolución prevista:** {rental['fecha_fin']}  \n"
                 f"**Precio cobrado:** {money_cop(rental['monto_cobrado_cop'])} · "
-                f"**Depósito:** {money_cop(rental['deposito_cobrado_cop'] or 0)}  \n"
+                f"**Depósito:** {money_cop(rental['deposito_cobrado_cop'] or 0)} ({dep_actual})  \n"
+                f"**Comentario depósito:** {nota_dep_actual or 'Sin comentario'}  \n"
                 f"**Piezas / notas:** {rental['detalles_piezas'] or 'Ninguna indicada'}"
             )
+
+            with st.expander("💰 Gestionar depósito y comentario libre"):
+                d_col1, d_col2, d_col3 = st.columns([1.2, 2, 0.8])
+                dep_idx = deposit_states.index(dep_actual) if dep_actual in deposit_states else 0
+                new_dep_state = d_col1.selectbox(
+                    "Estado del depósito",
+                    deposit_states,
+                    index=dep_idx,
+                    key=f"dep_state_{rental['rental_id']}",
+                )
+                new_dep_note = d_col2.text_input(
+                    "Comentario libre sobre el depósito",
+                    value=nota_dep_actual,
+                    placeholder="Ej: Se retiene por mancha leve / Abono acordado...",
+                    key=f"dep_note_{rental['rental_id']}",
+                )
+                d_col3.markdown("<div style='padding-top: 28px;'></div>", unsafe_allow_html=True)
+                if d_col3.button("Guardar", key=f"save_dep_{rental['rental_id']}", use_container_width=True):
+                    try:
+                        with db_connection() as connection:
+                            connection.execute(
+                                """
+                                UPDATE alquileres
+                                SET estado_deposito = ?, nota_deposito = ?
+                                WHERE id = ?
+                                """,
+                                (new_dep_state, new_dep_note.strip(), rental["rental_id"]),
+                            )
+                        st.session_state["return_flash"] = (
+                            f"Depósito actualizado para {rental['sku']} ({new_dep_state})."
+                        )
+                        st.rerun()
+                    except Exception as error:
+                        st.error(f"No se pudo guardar el depósito: {error}")
 
             col_status, col_dep, col_note = st.columns([1, 1, 2])
             target_status = col_status.selectbox(
@@ -2579,6 +2703,7 @@ def render_active_rentals() -> None:
             )
             return_note = col_note.text_input(
                 "Nota de recepción (opcional)",
+                value=nota_dep_actual,
                 placeholder="Ej: Sin novedad / Requiere tintorería...",
                 key=f"return_note_{rental['rental_id']}",
             )
@@ -2594,7 +2719,21 @@ def render_active_rentals() -> None:
                 disabled=not confirmed,
             ):
                 try:
+                    final_dep_estado = (
+                        "Devuelto al cliente"
+                        if deposit_action == "Devuelto al cliente"
+                        else ("Retenido" if deposit_action == "Retenido por novedad/daño" else "Sin depósito")
+                    )
                     nota_recepcion = f"[Depósito: {deposit_action}] {return_note}".strip()
+                    with db_connection() as connection:
+                        connection.execute(
+                            """
+                            UPDATE alquileres
+                            SET estado_deposito = ?, nota_deposito = ?
+                            WHERE id = ?
+                            """,
+                            (final_dep_estado, return_note.strip(), rental["rental_id"]),
+                        )
                     record_rental_return(
                         rental["rental_id"], target_status, nota_recepcion
                     )
