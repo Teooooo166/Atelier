@@ -1650,8 +1650,21 @@ def render_rental_registration() -> None:
             "Puedes alquilarla en fechas posteriores o anteriores sin cruce."
         )
 
-    form_key = f"form_nuevo_alquiler_{clean_cedula or 'vacio'}_{selected_garment['id']}"
-    with st.form(form_key, clear_on_submit=False):
+    has_fitting_date = st.checkbox(
+        "Programar día de prueba",
+        value=st.session_state.get("rental_has_fitting_date_val", False),
+    )
+    st.session_state["rental_has_fitting_date_val"] = has_fitting_date
+
+    if has_fitting_date:
+        fitting_date = st.date_input(
+            "Fecha de prueba de prenda",
+            value=date.today(),
+        )
+    else:
+        fitting_date = None
+
+    with st.form("form_nuevo_alquiler", clear_on_submit=False):
         currency_col, amount_col = st.columns(2)
         currency = currency_col.selectbox(
             "Divisa de cobro",
@@ -1674,75 +1687,6 @@ def render_rental_registration() -> None:
             disabled=(currency == "COP"),
             key=f"rental_rate_{currency}",
         )
-        
-        rate = 1 if currency == "COP" else int(custom_rate)
-        preview_cop = int(round((origin_amount or 0) * rate))
-        st.caption(
-            f"💵 Reflejo automático en COP: **{money_cop(preview_cop)}** · "
-            f"Tasas base: 1 USD = COP {format_miles_es(CURRENCY_RATES_COP['USD'])} · "
-            f"1 EUR = COP {format_miles_es(CURRENCY_RATES_COP['EUR'])}."
-        )
-
-        customer = st.text_input("Nombre del Cliente *", value=default_name)
-        customer_phone = st.text_input("Teléfono / WhatsApp *", value=default_phone)
-
-        st.markdown("**📏 Medidas de referencia del cliente (cm)**")
-        m1, m2, m3 = st.columns(3)
-        cintura_input = m1.number_input(
-            "Cintura (cm)", min_value=0.0, max_value=250.0, value=default_cintura, step=0.5
-        )
-        pantalon_input = m2.number_input(
-            "Largo pantalón (cm)", min_value=0.0, max_value=200.0, value=default_pantalon, step=0.5
-        )
-        manga_input = m3.number_input(
-            "Largo manga (cm)", min_value=0.0, max_value=150.0, value=default_manga, step=0.5
-        )
-
-        first, second = st.columns(2)
-        start_date = first.date_input("Fecha de salida / entrega *", value=date.today())
-        end_date = second.date_input("Fecha prevista de devolución *", value=date.today())
-
-        has_fitting_date = st.checkbox(
-        "Programar día de prueba",
-        value=False,
-        key="rental_has_fitting_date",
-    )
-    fitting_date = (
-        st.date_input(
-            "Fecha de prueba de prenda",
-            value=date.today(),
-            key="rental_fitting_date",
-        )
-        if has_fitting_date
-        else None
-    )
-
-    with st.form("form_nuevo_alquiler", clear_on_submit=False):
-        currency_col, amount_col = st.columns(2)
-        currency = currency_col.selectbox("Divisa de cobro", list(CURRENCY_RATES_COP))
-
-        if st.session_state.get("_last_rental_currency") != currency:
-            st.session_state["_last_rental_currency"] = currency
-            st.session_state["rental_origin_amount_input"] = ""
-            st.session_state["rental_rate_input"] = int(CURRENCY_RATES_COP[currency])
-
-        origin_amount = money_input(
-            f"Monto cobrado ({currency}) *",
-            key="rental_origin_amount_input",
-            currency=currency,
-            default_value=0.0,
-            container=amount_col,
-        )
-
-        custom_rate = st.number_input(
-            "Tasa de conversión a COP",
-            min_value=1,
-            value=int(CURRENCY_RATES_COP[currency]),
-            step=50,
-            disabled=(currency == "COP"),
-            key="rental_rate_input",
-        )
-
         rate = 1 if currency == "COP" else int(custom_rate)
         preview_cop = int(round((origin_amount or 0) * rate))
         st.caption(
