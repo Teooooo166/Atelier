@@ -2484,11 +2484,16 @@ def render_active_rentals() -> None:
                 f"**Piezas / notas:** {rental['detalles_piezas'] or 'Ninguna indicada'}"
             )
 
-            col_status, col_note = st.columns([1, 2])
+            col_status, col_dep, col_note = st.columns([1, 1, 2])
             target_status = col_status.selectbox(
                 "Estado al recibir",
                 ["Disponible", "En Arreglos"],
                 key=f"return_status_{rental['rental_id']}",
+            )
+            deposit_action = col_dep.selectbox(
+                "Depósito",
+                ["Devuelto al cliente", "Retenido por novedad/daño", "Sin depósito"],
+                key=f"return_deposit_{rental['rental_id']}",
             )
             return_note = col_note.text_input(
                 "Nota de recepción (opcional)",
@@ -2507,8 +2512,9 @@ def render_active_rentals() -> None:
                 disabled=not confirmed,
             ):
                 try:
+                    nota_recepcion = f"[Depósito: {deposit_action}] {return_note}".strip()
                     record_rental_return(
-                        rental["rental_id"], target_status, return_note
+                        rental["rental_id"], target_status, nota_recepcion
                     )
                     st.session_state["return_flash"] = (
                         f"Devolución registrada ({rental['sku']} · {rental['prenda']}); "
