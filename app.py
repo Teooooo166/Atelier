@@ -1700,20 +1700,19 @@ def render_rental_registration() -> None:
         has_fitting_date = st.checkbox(
         "Programar día de prueba",
         value=False,
-        key=f"has_fitting_date_{clean_cedula or 'vacio'}_{selected_garment['id']}",
+        key="rental_has_fitting_date",
     )
     fitting_date = (
         st.date_input(
             "Fecha de prueba de prenda",
             value=date.today(),
-            key=f"fitting_date_{clean_cedula or 'vacio'}_{selected_garment['id']}",
+            key="rental_fitting_date",
         )
         if has_fitting_date
         else None
     )
 
-    form_key = f"form_nuevo_alquiler_{clean_cedula or 'vacio'}_{selected_garment['id']}"
-    with st.form(form_key, clear_on_submit=False):
+    with st.form("form_nuevo_alquiler", clear_on_submit=False):
         currency_col, amount_col = st.columns(2)
         currency = currency_col.selectbox("Divisa de cobro", list(CURRENCY_RATES_COP))
         origin_amount = money_input(
@@ -1914,7 +1913,7 @@ def render_rental_registration() -> None:
                 except Exception as error:
                     st.error(f"Error en la base de datos: {error}")
 
-                    
+
 def _fmt_medidas_resumen(c: dict) -> str:
     partes = []
     if c.get("cintura_cm"):
